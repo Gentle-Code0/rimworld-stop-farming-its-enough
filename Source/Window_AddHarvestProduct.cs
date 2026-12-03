@@ -5,7 +5,7 @@ using Verse;
 
 namespace StopFarmingItsEnough
 {
-    /// <summary>为使用完全自定义收获代码的作物手动关联产物；资源列表仅在打开窗口时建立。</summary>
+    /// <summary>Provides a fallback for crops whose custom harvest does not expose its yields through supported hooks.</summary>
     internal sealed class Window_AddHarvestProduct : Window
     {
         private readonly ThingDef plant;
@@ -17,7 +17,7 @@ namespace StopFarmingItsEnough
         private Vector2 scroll;
         public override Vector2 InitialSize => new Vector2(620f, 640f);
 
-        /// <summary>缓存可由原版资源计数器统计的定义；不读取或扫描任何地图物品。</summary>
+        /// <summary>Use resource definitions rather than items currently present on the map so a product can be linked before it is stocked.</summary>
         internal Window_AddHarvestProduct(ThingDef plant)
         {
             this.plant = plant;
@@ -30,7 +30,6 @@ namespace StopFarmingItsEnough
             resources.Sort((a, b) => string.Compare(a.label, b.label, StringComparison.CurrentCulture));
         }
 
-        /// <summary>提供可搜索、虚拟化的产物选择列表；关联后默认忽略，等待玩家配置阈值。</summary>
         public override void DoWindowContents(Rect rect)
         {
             if (owner != Current.Game) { Close(); return; }

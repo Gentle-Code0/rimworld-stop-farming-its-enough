@@ -15,8 +15,8 @@
     <GameManaged>$(RimWorldDir)\RimWorldWin64_Data\Managed</GameManaged>
     <HarmonyPath Condition="'$(HarmonyPath)' == '' and Exists('$(RimWorldDir)\..\..\workshop\content\294100\2009463077\1.6\Assemblies\0Harmony.dll')">$(RimWorldDir)\..\..\workshop\content\294100\2009463077\1.6\Assemblies\0Harmony.dll</HarmonyPath>
     <HarmonyPath Condition="'$(HarmonyPath)' == ''">$(RimWorldDir)\..\..\workshop\content\294100\2009463077\Current\Assemblies\0Harmony.dll</HarmonyPath>
-    <!-- 1.7 采用游戏自带的 .NET 10 引用；单独目标可由已安装的 .NET 9 SDK 编译器构建，
-         不把 1.7 的运行时引用或产物写入 1.6 目录。普通 Build 仍是 net48 的 1.6 构建。 -->
+    <!-- The 1.7 target uses the game's .NET 10 references and can run with the .NET 9 SDK.
+         The standard Build target remains on .NET Framework 4.8 for RimWorld 1.6. -->
     <RimWorld17Dir Condition="'$(RimWorld17Dir)' == ''">$(RimWorldDir)</RimWorld17Dir>
     <Harmony17Path Condition="'$(Harmony17Path)' == ''">$(RimWorld17Dir)\..\..\workshop\content\294100\2009463077\1.7\Assemblies\0Harmony.dll</Harmony17Path>
     <RimWorld17Output>$(MSBuildProjectDirectory)\..\1.7\Assemblies\StopFarmingItsEnough.dll</RimWorld17Output>

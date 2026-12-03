@@ -4,17 +4,15 @@ using Verse.AI;
 
 namespace StopFarmingItsEnough
 {
-    /// <summary>播种／收获统一入口；只做当前目标的格子查询和状态查询，不生成库存扫描。</summary>
     public static class FarmingGate
     {
-        /// <summary>快速检查指定工作类别是否启用自动控制。</summary>
         public static bool Enabled(bool sowing)
         {
             FarmingSettings settings = FarmingMod.Settings;
             return settings != null && settings.Enabled && (sowing ? settings.ControlSowing : settings.ControlHarvest);
         }
 
-        /// <summary>仅管理玩家种植区和玩家种植设施，排除敌方水培箱及无种植设施的野生植物。</summary>
+        /// <summary>Scope covers growing zones and player-owned buildings that implement the planting interface.</summary>
         public static bool Managed(IPlantToGrowSettable grower)
         {
             if (grower is Zone_Growing) return true;
@@ -22,17 +20,16 @@ namespace StopFarmingItsEnough
             return building != null && building.Faction == Faction.OfPlayer;
         }
 
-        /// <summary>查询地图＋实际植物类型的库存锁；调用者负责检查目标是否属于本模组管理范围。</summary>
+        /// <summary>Callers must establish target ownership before checking the map's stock state.</summary>
         public static bool Paused(Map map, ThingDef plant, bool sowing)
         {
-            // 仅在同步生成右键菜单的作用域内模拟“没有库存锁”，让原版生成完整选项；
-            // 选项在交给菜单前立即设为 Disabled，作用域在异常路径也会恢复，绝不执行工作。
+            // Let vanilla construct the option in preview mode. The menu patch disables it before display.
             if (!Enabled(sowing) || FarmingMenuPreview.Active) return false;
             MapComponent_FarmingLimits component = MapComponent_FarmingLimits.For(map);
             return component != null && component.IsPaused(plant, sowing);
         }
 
-        /// <summary>以当前设施设定的作物判断播种；不修改 allowSow 或 Smart Farming 的 sowMode。</summary>
+        /// <summary>Evaluate the facility's selected crop without changing its native sowing settings.</summary>
         public static bool BlockSowing(Map map, IntVec3 cell)
         {
             if (map == null || !cell.InBounds(map)) return false;
@@ -42,7 +39,7 @@ namespace StopFarmingItsEnough
             return Managed(grower) && Paused(map, grower.GetPlantDefToGrow(), true);
         }
 
-        /// <summary>以地上待收植物的实际 def 判断收获，确保改种后的旧作物使用自己的阈值。</summary>
+        /// <summary>A crop left behind after replanting still uses its own product thresholds.</summary>
         public static bool BlockHarvest(Plant plant)
         {
             if (plant == null || !plant.Spawned) return false;
@@ -51,13 +48,13 @@ namespace StopFarmingItsEnough
             return Paused(plant.Map, plant.def, false) && Managed(plant.Position.GetPlantToGrowSettable(plant.Map));
         }
 
-        /// <summary>识别真正的收获任务，避免把砍除、清理枯萎植物等工作当成收获。</summary>
+        /// <summary>Harvest jobs are distinct from cutting jobs used for blight cleanup.</summary>
         public static bool IsHarvestJob(Job job)
         {
             return job != null && (job.def == JobDefOf.Harvest || job.def == JobDefOf.HarvestDesignated);
         }
 
-        /// <summary>严格暂停正在执行的播种任务；原版清理动作会移除未完成的播种幼苗。</summary>
+        /// <summary>Canceling an active sow uses vanilla cleanup for the unfinished seedling.</summary>
         public static JobCondition SowEndCondition(JobDriver driver)
         {
             if (driver.pawn.Map == null || driver.job == null) return JobCondition.Ongoing;
@@ -65,19 +62,18 @@ namespace StopFarmingItsEnough
             if (!cell.InBounds(driver.pawn.Map)) return JobCondition.Ongoing;
             if (MapComponent_ZonePolicies.At(driver.pawn.Map, cell)?.NoSow == true) return JobCondition.Incompletable;
             IPlantToGrowSettable grower = cell.GetPlantToGrowSettable(driver.pawn.Map);
-            // 使用 job.plantDefToSow：设施在小人移动途中改种，也不能用新作物规则放行旧任务。
+            // Use the job crop because the facility may have been replanted while the pawn was walking.
             return Managed(grower) && Paused(driver.pawn.Map, driver.job.plantDefToSow, true)
                 ? JobCondition.Incompletable : JobCondition.Ongoing;
         }
 
-        /// <summary>阻止已领取的收获队列继续绕过库存锁；目标切换后自动检查下一株。</summary>
+        /// <summary>Queued harvest targets are rechecked as each becomes active.</summary>
         public static JobCondition HarvestEndCondition(JobDriver driver)
         {
             return IsHarvestJob(driver.job) && BlockHarvest(driver.job.targetA.Thing as Plant)
                 ? JobCondition.Incompletable : JobCondition.Ongoing;
         }
 
-        /// <summary>根据当前植物状态生成本地化说明，帮助玩家区分库存暂停和手动禁止。</summary>
         public static string InspectStatus(Map map, ThingDef plant)
         {
             MapComponent_FarmingLimits component = MapComponent_FarmingLimits.For(map);

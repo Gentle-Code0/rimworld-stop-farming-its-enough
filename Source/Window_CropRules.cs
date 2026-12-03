@@ -4,7 +4,7 @@ using UnityEngine;
 using Verse;
 namespace StopFarmingItsEnough
 {
-    /// <summary>当前存档全部作物的独立规则窗口，列表仅绘制可见行。</summary>
+    /// <summary>Render only visible rows so large crop catalogs do not draw every field per frame.</summary>
     public sealed class Window_CropRules : Window
     {
         private readonly List<CropEntry> filtered = new List<CropEntry>();
@@ -16,13 +16,12 @@ namespace StopFarmingItsEnough
 
         private readonly Game owner;
         public override Vector2 InitialSize => new Vector2(1120f, 760f);
-        /// <summary>绑定当前游戏并暂停；换档后旧窗口不可修改规则。</summary>
+        /// <summary>Bind the window to the game that opened it so a save switch cannot redirect edits.</summary>
         public Window_CropRules()
         {
             owner = Current.Game; CropCatalog.EnsureCurrentGame();
             doCloseX = true; doCloseButton = true; absorbInputAroundWindow = true; forcePause = true;
         }
-        /// <summary>显示全存档规则，保留窗口底部关闭按钮空间。</summary>
         public override void DoWindowContents(Rect inRect)
         {
             if (owner != Current.Game) { Close(); return; }
@@ -55,7 +54,7 @@ namespace StopFarmingItsEnough
             Text.Font = oldFont;
         }
 
-        /// <summary>只在搜索字符串或产物目录改变时过滤目录，支持植物名、产物名和 defName。</summary>
+        /// <summary>Keep the filtered list until either the search text or the catalog changes.</summary>
         private void Refilter()
         {
             filtered.Clear();
@@ -70,13 +69,12 @@ namespace StopFarmingItsEnough
             scroll = Vector2.zero;
         }
 
-        /// <summary>不区分大小写匹配搜索词；空搜索词匹配全部植物。</summary>
         private bool Matches(string text)
         {
             return string.IsNullOrEmpty(search) || (text != null && text.IndexOf(search, StringComparison.CurrentCultureIgnoreCase) >= 0);
         }
 
-        /// <summary>绘制与数据行一致的列标题；阈值为物品件数而非营养值或堆数。</summary>
+        /// <summary>Thresholds count individual items, not stacks or nutrition.</summary>
         internal static void DrawHeader(Rect rect)
         {
             Widgets.Label(new Rect(rect.x, rect.y, rect.width * .26f, rect.height), "SFIE_Crop".Translate());
@@ -86,7 +84,7 @@ namespace StopFarmingItsEnough
             Widgets.Label(new Rect(rect.x + rect.width * .885f, rect.y, rect.width * .105f, rect.height), "SFIE_Upper".Translate());
         }
 
-        /// <summary>绘制一对作物与产物的独立设置；忽略框贴近文字，错误信息放在输入框下方。</summary>
+        /// <summary>A template row reports edits to its owner. Only live rows can add or remove product links.</summary>
         internal static void DrawRow(Rect rect, CropEntry entry, int index, CropRuleSettings target = null)
         {
             if (index % 2 == 0) Widgets.DrawLightHighlight(rect);
@@ -130,7 +128,6 @@ namespace StopFarmingItsEnough
                 Text.Font = old;
             }
         }
-        /// <summary>分别绘制两类忽略开关；按实际文字宽度让勾选框紧跟文字，不把勾选框推到列末。</summary>
         private static void DrawIgnoreToggle(Rect rect, string key, ref bool value)
         {
             string label = key.Translate();
@@ -138,7 +135,6 @@ namespace StopFarmingItsEnough
             Widgets.CheckboxLabeled(rect, label, ref value);
             TooltipHandler.TipRegion(rect, (key + "Tip").Translate());
         }
-        /// <summary>绘制一行定义图标及名称；名称过长时截断，并用悬停提示保留全名与 defName。</summary>
         private static void DrawDefRow(Rect rect, ThingDef def)
         {
             Widgets.DefIcon(new Rect(rect.x, rect.y + 2f, 32f, 32f), def, drawPlaceholder: true);

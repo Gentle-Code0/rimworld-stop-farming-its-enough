@@ -7,14 +7,14 @@ using Verse;
 
 namespace StopFarmingItsEnough
 {
-    /// <summary>仅按稳定定义分类未来普通自动收获的可能性；不读取 Growth、LifeStage 或 HarvestableNow。</summary>
+    /// <summary>Classify future automatic harvest eligibility from definitions so growth can progress without cache invalidation.</summary>
     internal static class HarvestEligibility
     {
         private static readonly Dictionary<ThingDef, bool> candidates = new Dictionary<ThingDef, bool>();
         private static bool checkedHooks;
         private static bool uncertainHooks;
 
-        /// <summary>每种定义首次出现时判断一次。标准模组定义与原版同等处理，自定义代码一律保守纳入。</summary>
+        /// <summary>Treat custom plant classes and components as eligible because their harvest behavior is unknown.</summary>
         internal static bool MayAutoHarvest(ThingDef def)
         {
             if (def == null) return true;
@@ -22,14 +22,13 @@ namespace StopFarmingItsEnough
             if (candidates.TryGetValue(def, out candidate)) return candidate;
             if (!checkedHooks)
             {
-                // 首次实际搜索时各模组启动补丁应已安装；检测仅做一次，不进入逐 tick 热路径。
+                // Delay compatibility detection until the first search so startup patches are already installed.
                 uncertainHooks = HasForeignPatch(AccessTools.Method(typeof(WorkGiver_GrowerHarvest), "HasJobOnCell"))
                     || HasForeignPatch(AccessTools.PropertyGetter(typeof(Plant), "HarvestableNow"))
                     || HasForeignPatch(AccessTools.PropertyGetter(typeof(PlantProperties), "Harvestable"));
                 checkedHooks = true;
             }
-            // Harvestable 由原版 harvestYield 派生，不能仅用 harvestedThingDef 非空与否推断，
-            // 因为其他模组可能通过额外收获接口提供产物。
+            // Vanilla derives Harvestable from yield. A plant without a primary product can still provide extra yields.
             candidate = uncertainHooks || def.plant == null || def.thingClass != typeof(Plant)
                 || (def.comps != null && def.comps.Count != 0)
                 || (def.plant.Harvestable && def.plant.autoHarvestable);
@@ -37,7 +36,7 @@ namespace StopFarmingItsEnough
             return candidate;
         }
 
-        /// <summary>陌生补丁可能改变原版资格逻辑，退回原来的全植物缓存；不猜测它是否只会拒绝工作。</summary>
+        /// <summary>A foreign patch may add eligible targets. Fall back to including every plant when eligibility is uncertain.</summary>
         private static bool HasForeignPatch(MethodBase method)
         {
             if (method == null) return true;
@@ -47,7 +46,7 @@ namespace StopFarmingItsEnough
                 || ContainsForeign(patches.Transpilers) || ContainsForeign(patches.Finalizers);
         }
 
-        /// <summary>本程序集的库存补丁只收紧资格；其他程序集的补丁被视为未知收获规则。</summary>
+        /// <summary>This assembly's patches only narrow vanilla eligibility.</summary>
         private static bool ContainsForeign(IEnumerable<Patch> patches)
         {
             foreach (Patch patch in patches)

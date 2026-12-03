@@ -7,7 +7,7 @@ using Verse;
 
 namespace StopFarmingItsEnough
 {
-    /// <summary>可选兼容层；使用运行时类型检测，程序集不静态引用任一农业模组。</summary>
+    /// <summary>Optional integrations are bound at runtime so the mod can load without their assemblies.</summary>
     internal static class OptionalCompatibility
     {
         public static bool SmartFarmingActive { get; private set; }
@@ -15,7 +15,7 @@ namespace StopFarmingItsEnough
         private static Type hydroType;
         private static Func<Building_PlantGrower, ThingDef> currentHarvestPlant;
 
-        /// <summary>检测已加载程序集并安装 HDH 独立入口；Smart Farming 沿用它自己的模式和补丁。</summary>
+        /// <summary>Smart Farming keeps its original mode handling. HDH needs separate hooks for its internal batch processing.</summary>
         public static void Install(Harmony harmony)
         {
             SmartFarmingActive = AccessTools.TypeByName("SmartFarming.Mod_SmartFarming") != null;
@@ -33,7 +33,7 @@ namespace StopFarmingItsEnough
             }
             harmony.Patch(sow, postfix: new HarmonyMethod(typeof(OptionalCompatibility), nameof(HydroSowPostfix)) { priority = Priority.Last });
             harmony.Patch(harvest, prefix: new HarmonyMethod(typeof(OptionalCompatibility), nameof(HydroHarvestPrefix)));
-            // 启动时编译一次字段访问器，地图图标每帧只调用委托，不反射查找字段。
+            // Compile the accessor once to keep field reflection out of overlay drawing.
             var parameter = Expression.Parameter(typeof(Building_PlantGrower), "grower");
             currentHarvestPlant = Expression.Lambda<Func<Building_PlantGrower, ThingDef>>(
                 Expression.Field(Expression.Convert(parameter, hydro), currentPlant), parameter).Compile();
@@ -41,7 +41,7 @@ namespace StopFarmingItsEnough
             HighDensityReady = true;
         }
 
-        /// <summary>返回设施当前批次的收获植物；HDH 改种时不能误用下一批设定绘制收获标记。</summary>
+        /// <summary>Use the active batch crop for the overlay because the selected crop can already belong to the next batch.</summary>
         public static ThingDef HarvestPlantFor(Building_PlantGrower grower)
         {
             if (hydroType != null && hydroType.IsInstanceOfType(grower))
@@ -49,7 +49,7 @@ namespace StopFarmingItsEnough
             return grower.GetPlantDefToGrow();
         }
 
-        /// <summary>严格拒绝新播种，半满箱也不放行；不跳过 HandleSowing，以便吸收已完成的幼苗并自然转换阶段。</summary>
+        /// <summary>Gate new seed intake while allowing HDH to finish absorbing seedlings that were already planted.</summary>
         private static void HydroSowPostfix(Building_PlantGrower __instance, ref bool __result)
         {
             if (__result && FarmingGate.Managed(__instance)
@@ -57,11 +57,10 @@ namespace StopFarmingItsEnough
                     || FarmingGate.Paused(__instance.Map, __instance.GetPlantDefToGrow(), true))) __result = false;
         }
 
-        /// <summary>收获暂停时停止内部批次向地面输出；使用当前批次植物而非下一批设定，保留外部生命周期更新。</summary>
+        /// <summary>Gate only the batch output phase so the normal update loop can still process power, aging, and damage.</summary>
         private static bool HydroHarvestPrefix(Building_PlantGrower __instance, ThingDef ____currentPlantDefToGrow)
         {
-            // Harmony 的 ___前缀 + 字段原名 _currentPlantDefToGrow = 四条下划线。
-            // 这里只阻止收获阶段处理：TickRare/TickLong 的衰老、环境伤害及电力逻辑照常运行。
+            // Harmony prepends three underscores to a field name that already starts with one.
             return !FarmingGate.Managed(__instance)
                 || (MapComponent_ZonePolicies.For(__instance)?.NoHarvest != true
                     && !FarmingGate.Paused(__instance.Map, ____currentPlantDefToGrow, false));

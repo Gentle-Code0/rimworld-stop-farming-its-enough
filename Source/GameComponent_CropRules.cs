@@ -2,16 +2,15 @@
 
 namespace StopFarmingItsEnough
 {
-    /// <summary>将规则保存在游戏而非地图或 ModSettings；同档多地图共享阈值，库存锁仍逐地图保存。</summary>
+    /// <summary>Maps in a save share rules but keep separate inventory pause latches.</summary>
     public sealed class GameComponent_CropRules : GameComponent
     {
         public CropRuleSettings Settings = new CropRuleSettings();
         private bool hasSavedRules;
 
-        /// <summary>每个 Game 创建独立容器，新游戏不复制上一次游戏或全局迁移模板。</summary>
         public GameComponent_CropRules(Game game) { }
 
-        /// <summary>保存当前游戏的完整规则；缺少节点表示需要在 LoadedGame 中迁移旧全局配置。</summary>
+        /// <summary>A missing cropRules node identifies a save that still needs legacy migration.</summary>
         public override void ExposeData()
         {
             Scribe_Deep.Look(ref Settings, "cropRules");
@@ -22,7 +21,7 @@ namespace StopFarmingItsEnough
             }
         }
 
-        /// <summary>旧存档首次升级时逐字段复制模板；不共享 CropRule 对象或输入缓冲。</summary>
+        /// <summary>Copy legacy values so editing the loaded save cannot mutate the migration source.</summary>
         public override void LoadedGame()
         {
             if (!hasSavedRules)
@@ -42,14 +41,14 @@ namespace StopFarmingItsEnough
             BindRules();
         }
 
-        /// <summary>仅在新游戏初始化时复制全局模板，后续读档及模板编辑不会覆盖本存档。</summary>
+        /// <summary>Apply the global defaults only when starting a new game.</summary>
         public override void StartedNewGame()
         {
             if (!hasSavedRules) Settings = FarmingMod.Settings.NewGameDefaults.CopyForNewGame();
             BindRules();
         }
 
-        /// <summary>在游戏加载结束后绑定目录并重建地图规则引用，保留地图的滞回记忆且不读取库存。</summary>
+        /// <summary>Rebind maps after the final rules are available while retaining their saved pause latches.</summary>
         private void BindRules()
         {
             hasSavedRules = true;

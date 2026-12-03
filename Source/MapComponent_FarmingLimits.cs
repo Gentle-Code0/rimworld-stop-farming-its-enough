@@ -4,7 +4,7 @@ using Verse;
 
 namespace StopFarmingItsEnough
 {
-    /// <summary>逐地图保存滞回状态；热路径只查字典，库存检查绝不遍历地格、田地或物品堆。</summary>
+    /// <summary>Each map keeps its own hysteresis state because vanilla stock counts are map-local.</summary>
     public sealed partial class MapComponent_FarmingLimits : MapComponent
     {
         public const int CheckInterval = 600;
@@ -22,7 +22,7 @@ namespace StopFarmingItsEnough
         private bool initialized;
         private int builtRulesRevision = -1;
 
-        /// <summary>某地图上某植物的运行状态；产物索引用于合并重复库存读取。</summary>
+        /// <summary>Rules for different crops can share one stock read through the product index.</summary>
         private sealed class RuntimeRule
         {
             public CropEntry Entry;
@@ -32,21 +32,20 @@ namespace StopFarmingItsEnough
             public bool CountAvailable = true;
         }
 
-        /// <summary>由 RimWorld 自动创建组件；弱引用索引不会把已卸载地图永久留在内存。</summary>
+        /// <summary>The weak index allows job checks to find this component without keeping unloaded maps alive.</summary>
         public MapComponent_FarmingLimits(Map map) : base(map)
         {
             cache.Remove(map);
             cache.Add(map, this);
         }
 
-        /// <summary>常数时间取得地图组件，避免每次工作检查都遍历 Map.components。</summary>
         public static MapComponent_FarmingLimits For(Map map)
         {
             MapComponent_FarmingLimits component;
             return map != null && cache.TryGetValue(map, out component) ? component : null;
         }
 
-        /// <summary>保存滞回记忆，保证读档后库存位于阈值区间内时不意外恢复工作。</summary>
+        /// <summary>Persist the latch so reloading within the threshold band does not resume work prematurely.</summary>
         public override void ExposeData()
         {
             Scribe_Collections.Look(ref savedPaused, "sfiePausedByPlant", LookMode.Value, LookMode.Value,
@@ -58,14 +57,14 @@ namespace StopFarmingItsEnough
             }
         }
 
-        /// <summary>读图后恢复规则和保存状态，不强制刷新或读取原版库存。</summary>
+        /// <summary>Bind the saved latch before the first scheduled resource check.</summary>
         public override void FinalizeInit()
         {
             CropCatalog.EnsureCurrentGame();
             if (CropCatalog.Ready) Rebuild();
         }
 
-        /// <summary>每 tick 只检查开关及整数周期；固定每 600 ticks 读取原版缓存一次。</summary>
+        /// <summary>The interval is measured in game ticks. Dispatch reads the resulting cached state between checks.</summary>
         public override void MapComponentTick()
         {
             FarmingSettings settings = FarmingMod.Settings;
@@ -77,7 +76,7 @@ namespace StopFarmingItsEnough
             CheckStocks();
         }
 
-        /// <summary>按植物建立状态、按产物去重。仅在首次初始化或设置变更后的检查点分配内存。</summary>
+        /// <summary>Allocate the product index only when rebuilding rules and deduplicate stock reads across crops.</summary>
         private void Rebuild()
         {
             byPlant.Clear();
@@ -118,7 +117,7 @@ namespace StopFarmingItsEnough
             initialized = true;
         }
 
-        /// <summary>直接读取原版已统计的字典，与 GetCount 使用同一缓存；缺失键不冒充零库存。</summary>
+        /// <summary>Read the vanilla resource cache. A missing key is unknown stock, not zero.</summary>
         private void CheckStocks()
         {
             if (active.Count == 0 || map.resourceCounter == null) return;
@@ -129,20 +128,18 @@ namespace StopFarmingItsEnough
             {
                 RuntimeRule runtime = active[i];
                 runtime.CountAvailable = available[runtime.ProductIndex];
-                if (!runtime.CountAvailable) continue; // 未统计：暂不控制，保留原有滞回记忆。
+                if (!runtime.CountAvailable) continue; // Preserve the latch until vanilla has a count again.
                 CropRule rule = runtime.Entry.Rule;
                 runtime.Paused = Hysteresis.Next(runtime.Paused, stock[runtime.ProductIndex], rule.Lower, rule.Upper);
                 savedPaused[runtime.Key] = runtime.Paused;
             }
         }
 
-        /// <summary>查询植物的库存暂停状态；忽略、无效阈值和关闭总开关均立即解除限制。</summary>
+        /// <summary>A pause is active when any applicable product still holds its latch for that work type.</summary>
         public bool IsPaused(ThingDef plant, bool sowing)
         {
             List<RuntimeRule> rules;
             if (!FarmingMod.Settings.Enabled || plant == null || !byPlant.TryGetValue(plant, out rules)) return false;
-            // 任一未忽略当前工作类别的产物仍处于滞回暂停状态，则该作物的此类工作保持暂停。
-            // 查询只遍历当前作物的小型产物列表，不遍历所有规则或库存。
             foreach (RuntimeRule rule in rules)
                 if (!(sowing ? rule.Entry.Rule.IgnoreSowing : rule.Entry.Rule.IgnoreHarvest) && Hysteresis.Valid(rule.Entry.Rule.Lower, rule.Entry.Rule.Upper)
                     && rule.CountAvailable && rule.Paused) return true;

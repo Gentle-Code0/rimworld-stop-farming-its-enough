@@ -6,17 +6,15 @@ using Verse;
 
 namespace StopFarmingItsEnough
 {
-    /// <summary>在游戏实际枚举额外收获物时旁观产物；绝不创建样本植物或提前执行收获代码。</summary>
+    /// <summary>Observe yields during the game's normal harvest enumeration so custom generators run at their original time.</summary>
     [HarmonyPatch]
     internal static class AdditionalHarvestDiscovery
     {
-        /// <summary>仅补丁已知作物组件的标准额外收获接口；继承相同实现的组件只补丁一次。</summary>
+        /// <summary>Patch installation precedes save loading, so discover overrides from loaded plant definitions.</summary>
         private static IEnumerable<MethodBase> TargetMethods()
         {
             var methods = new HashSet<MethodBase>();
             methods.Add(AccessTools.Method(typeof(ThingComp), nameof(ThingComp.GetAdditionalHarvestYield)));
-            // 补丁在进入存档之前安装，此时存档专属 CropCatalog 尚未建立。
-            // 直接读取已加载的植物定义，否则自定义组件覆盖的方法会漏装补丁。
             foreach (ThingDef plant in DefDatabase<ThingDef>.AllDefsListForReading)
             {
                 if (plant.plant?.sowTags == null || plant.plant.sowTags.Count == 0) continue;
@@ -32,14 +30,12 @@ namespace StopFarmingItsEnough
             return methods;
         }
 
-        /// <summary>为真实植物的收获枚举附加观察器，原始结果和执行时机保持不变。</summary>
         private static void Postfix(ThingComp __instance, ref IEnumerable<ThingDefCountClass> __result)
         {
             if (__result != null && __instance.parent is Plant)
                 __result = Observe(__result, __instance.parent.def);
         }
 
-        /// <summary>逐项原样传递产物，仅登记数量大于零的产物；库存仍由地图资源统计提供。</summary>
         private static IEnumerable<ThingDefCountClass> Observe(IEnumerable<ThingDefCountClass> source, ThingDef plant)
         {
             foreach (ThingDefCountClass item in source)

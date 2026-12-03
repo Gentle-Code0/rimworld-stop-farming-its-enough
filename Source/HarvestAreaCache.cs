@@ -6,14 +6,14 @@ using Verse;
 
 namespace StopFarmingItsEnough
 {
-    /// <summary>按设施缓存实际植物组成，提前排除整片暂停的收获区域；完全独立于 Smart Farming。</summary>
+    /// <summary>The cache lets the vanilla work giver skip a whole facility without repeating candidate scans for each pawn.</summary>
     public sealed partial class MapComponent_FarmingLimits
     {
         private readonly Dictionary<IPlantToGrowSettable, HarvestArea> harvestAreas =
             new Dictionary<IPlantToGrowSettable, HarvestArea>();
         private readonly Dictionary<IntVec3, HarvestCell> harvestCells = new Dictionary<IntVec3, HarvestCell>();
 
-        /// <summary>设施只保存植物种类计数和订阅格子；不缓存库存判断，避免忽略/删除规则后留下旧锁。</summary>
+        /// <summary>Keep plant counts here and read live pause state so rule edits do not leave stale restrictions.</summary>
         private sealed class HarvestArea
         {
             internal IPlantToGrowSettable Grower;
@@ -22,7 +22,7 @@ namespace StopFarmingItsEnough
             internal int UncertainCells;
         }
 
-        /// <summary>同格多个设施共享快照，植物变更只重读该格；跨设施重叠时保守回退。</summary>
+        /// <summary>Overlapping areas share cell snapshots. Ambiguous ownership forces per-plant checks.</summary>
         private sealed class HarvestCell
         {
             internal IntVec3 Position;
@@ -31,7 +31,7 @@ namespace StopFarmingItsEnough
             internal readonly List<Building_PlantGrower> Growers = new List<Building_PlantGrower>(1);
         }
 
-        /// <summary>只有组成明确、非空且单一实际植物被暂停时才跳过；混种、重叠或右键预览均保留逐株检查。</summary>
+        /// <summary>Only a nonempty, unambiguous area with one paused plant type can skip candidate enumeration.</summary>
         public bool SkipHarvestArea(IPlantToGrowSettable grower)
         {
             if (!FarmingGate.Enabled(false) || FarmingMenuPreview.Active || !FarmingGate.Managed(grower)) return false;
@@ -54,12 +54,11 @@ namespace StopFarmingItsEnough
                 }
             }
             if (area.UncertainCells != 0 || area.Plants.Count != 1) return false;
-            // 不使用当前选择的下一轮作物；按地上实际植物查询已有库存锁。
+            // A recently replanted area can still contain the previous crop.
             foreach (KeyValuePair<ThingDef, int> pair in area.Plants) return IsPaused(pair.Key, false);
             return false;
         }
 
-        /// <summary>首次建立设施缓存时订阅格子；已有快照可共享，不重复读取重叠格子。</summary>
         private void SubscribeHarvestCell(HarvestArea area, IntVec3 position)
         {
             if (!position.InBounds(map))
@@ -79,7 +78,6 @@ namespace StopFarmingItsEnough
             ApplyHarvestCell(area, cell, 1);
         }
 
-        /// <summary>仅枚举一个已订阅格子的物体，记录可能自动收获的植物及可能导致归属不明的种植建筑。</summary>
         private void ReadHarvestCell(HarvestCell cell)
         {
             cell.Plants.Clear();
@@ -95,7 +93,7 @@ namespace StopFarmingItsEnough
             }
         }
 
-        /// <summary>将单格快照加到或移出设施计数；数量归零即移除种类，不随收获积累陈旧种类。</summary>
+        /// <summary>Counts reaching zero must leave the dictionary because its size represents distinct present plant types.</summary>
         private static void ApplyHarvestCell(HarvestArea area, HarvestCell cell, int delta)
         {
             for (int i = 0; i < cell.Plants.Count; i++)
@@ -117,7 +115,6 @@ namespace StopFarmingItsEnough
             }
         }
 
-        /// <summary>植物生成、收获、死亡、移动或建筑变更后更新单格；未缓存的格子无需处理。</summary>
         internal void HarvestCellChanged(IntVec3 position)
         {
             HarvestCell cell;
@@ -127,7 +124,7 @@ namespace StopFarmingItsEnough
             for (int i = 0; i < cell.Areas.Count; i++) ApplyHarvestCell(cell.Areas[i], cell, 1);
         }
 
-        /// <summary>区域形状改变或设施移除时注销订阅；下一次派工才重建，不在拖拽的每一格反复扫描。</summary>
+        /// <summary>Defer rebuilding until the next job search so dragging a zone edge does not rescan it per edit.</summary>
         internal void ForgetHarvestArea(IPlantToGrowSettable grower)
         {
             HarvestArea area;
@@ -142,11 +139,11 @@ namespace StopFarmingItsEnough
         }
     }
 
-    /// <summary>原版收获器继承基类 ExtraRequirements；在 yield 地格之前排除已暂停的设施。</summary>
+    /// <summary>Vanilla harvesting inherits this hook and calls it before yielding candidate cells.</summary>
     [HarmonyPatch(typeof(WorkGiver_Grower), "ExtraRequirements")]
     internal static class HarvestAreaRequirementsPatch
     {
-        /// <summary>仅收紧原版收获器；自定义派生收获器可能绕过定义资格，保留原有逐株检查。</summary>
+        /// <summary>Derived work givers may define different harvest eligibility, so leave them on the per-plant path.</summary>
         [HarmonyPriority(Priority.Last)]
         private static void Postfix(WorkGiver_Grower __instance, IPlantToGrowSettable settable, Pawn pawn, ref bool __result)
         {
@@ -158,18 +155,17 @@ namespace StopFarmingItsEnough
         }
     }
 
-    /// <summary>监听原版实际格子登记结果；覆盖播种、收获、销毁、移植、移动及 HDH 输出植物。</summary>
+    /// <summary>Cell registration covers growth-area contents regardless of which job or mod spawned them.</summary>
     [HarmonyPatch]
     internal static class HarvestCellRegistrationPatch
     {
-        /// <summary>每格回调同时支持多格植物，且不会在无效的外层 Deregister 调用时误减计数。</summary>
+        /// <summary>Use the inner cell hooks so failed outer deregistration calls cannot invalidate unrelated cells.</summary>
         private static IEnumerable<MethodBase> TargetMethods()
         {
             yield return AccessTools.Method(typeof(ThingGrid), "RegisterInCell");
             yield return AccessTools.Method(typeof(ThingGrid), "DeregisterInCell");
         }
 
-        /// <summary>绝大多数物体仅经过类型判断；只更新受影响的一格，不遍历地图、设施或库存。</summary>
         private static void Postfix(Thing t, IntVec3 c, Map ___map)
         {
             if (!(t is Plant) && !(t is Building_PlantGrower)) return;
@@ -180,11 +176,9 @@ namespace StopFarmingItsEnough
         }
     }
 
-    /// <summary>独立于图标的区域生命周期监听；隐藏图标不会影响收获缓存的正确性。</summary>
     [HarmonyPatch]
     internal static class HarvestZoneShapePatch
     {
-        /// <summary>覆盖增减格子及直接注销区域，避免删除的区域留在缓存里。</summary>
         private static IEnumerable<MethodBase> TargetMethods()
         {
             yield return AccessTools.Method(typeof(Zone), nameof(Zone.AddCell));
@@ -192,7 +186,6 @@ namespace StopFarmingItsEnough
             yield return AccessTools.Method(typeof(Zone), nameof(Zone.Deregister));
         }
 
-        /// <summary>丢弃变更设施的缓存，其他设施的快照保持可复用。</summary>
         private static void Postfix(Zone __instance)
         {
             if (__instance is Zone_Growing zone) MapComponent_FarmingLimits.For(zone.Map)?.ForgetHarvestArea(zone);

@@ -6,10 +6,9 @@ using Verse;
 
 namespace StopFarmingItsEnough
 {
-    /// <summary>读取 UFPC 自定义收获副产物；只在目录初始化时反射，不向派工或 tick 热路径添加操作。</summary>
+    /// <summary>Resolve additional products from UFPC definitions once per catalog build because its custom harvest bypasses the normal yield hook.</summary>
     internal static class UfpcHarvestProducts
     {
-        /// <summary>从已解析的 UFPC 扩展提取可能产出的资源，避免首次收获前缺少规则；未启用时直接返回。</summary>
         internal static Dictionary<ThingDef, List<ThingDef>> Discover()
         {
             var result = new Dictionary<ThingDef, List<ThingDef>>();
@@ -19,7 +18,7 @@ namespace StopFarmingItsEnough
             FieldInfo items = AccessTools.Field(extensionType, "plantWithProducts");
             FieldInfo product = itemType == null ? null : AccessTools.Field(itemType, "productDef");
             FieldInfo maximum = itemType == null ? null : AccessTools.Field(itemType, "productMax");
-            // 检查已知 API，避免上游改名或改变字段类型后导致整个作物目录初始化失败。
+            // If a future UFPC version changes the schema, keep the main catalog usable and allow manual links.
             if (items == null || !typeof(IEnumerable).IsAssignableFrom(items.FieldType)
                 || product == null || product.FieldType != typeof(ThingDef)
                 || maximum == null || maximum.FieldType != typeof(int))

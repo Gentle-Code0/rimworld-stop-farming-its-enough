@@ -3,7 +3,7 @@ using Verse;
 
 namespace StopFarmingItsEnough
 {
-    /// <summary>一个作物＋一种收获产物的配置行；同种作物可以有多行。</summary>
+    /// <summary>Rows are keyed by crop and product so crops sharing a product can have different thresholds.</summary>
     public sealed class CropEntry
     {
         public ThingDef Plant;
@@ -12,13 +12,13 @@ namespace StopFarmingItsEnough
         public bool Supported;
     }
 
-    /// <summary>供其他模组通过 modExtensions 显式声明额外产物，避免等待首次收获。</summary>
+    /// <summary>Other mods can declare extra yields before the first harvest by attaching this definition extension.</summary>
     public sealed class HarvestProductsExtension : DefModExtension
     {
         public List<ThingDef> products;
     }
 
-    /// <summary>游戏初始化时建立当前存档目录；首次发现额外产物时增量更新，不扫描库存。</summary>
+    /// <summary>The catalog borrows rule objects from the active save and must be rebound when the game changes.</summary>
     public static class CropCatalog
     {
         public static readonly List<CropEntry> Entries = new List<CropEntry>();
@@ -28,7 +28,6 @@ namespace StopFarmingItsEnough
         private static readonly Dictionary<string, CropEntry> pairs = new Dictionary<string, CropEntry>();
         private static Game owner;
         public static CropRuleSettings Settings { get; private set; }
-        /// <summary>换档时重新绑定目录，防止规则与手动关联跨游戏共享。</summary>
         public static void EnsureCurrentGame(bool force = false)
         {
             if (Current.Game == null || (!force && owner == Current.Game && Ready)) return;
@@ -39,7 +38,6 @@ namespace StopFarmingItsEnough
         public static bool Ready { get; private set; }
         public static int Revision { get; private set; }
 
-        /// <summary>发现可种植物、标准产物、XML 扩展以及已保存的额外产物映射。</summary>
         public static void Build()
         {
             Ready = false;
@@ -50,8 +48,7 @@ namespace StopFarmingItsEnough
             withProducts.Clear();
             pairs.Clear();
             Settings.Reindex();
-            // UFPC 在 PlantCollected 中直接生成副产物，不经过 GetAdditionalHarvestYield。
-            // 定义加载完成后一次性读取，其余规则、默认忽略和原版资源口径沿用统一目录。
+            // UFPC creates extra products inside PlantCollected, bypassing GetAdditionalHarvestYield.
             Dictionary<ThingDef, List<ThingDef>> ufpcProducts = UfpcHarvestProducts.Discover();
             foreach (ThingDef plant in DefDatabase<ThingDef>.AllDefsListForReading)
             {
@@ -66,7 +63,7 @@ namespace StopFarmingItsEnough
                 if (ufpcProducts.TryGetValue(plant, out additional))
                     foreach (ThingDef product in additional) AddPair(plant, product);
             }
-            // 使用快照，避免创建缺失规则时修改正在遍历的集合。
+            // Take a snapshot because adding a pair can change the rule list.
             foreach (CropRule rule in Settings.Rules.ToArray())
             {
                 if (string.IsNullOrEmpty(rule.ProductDefName)) continue;
@@ -81,7 +78,7 @@ namespace StopFarmingItsEnough
             Revision++;
         }
 
-        /// <summary>实际收获或手工关联时登记新产物；重复事件只进行哈希查询。</summary>
+        /// <summary>Duplicate discoveries are handled without rebuilding or sorting the catalog.</summary>
         public static void RegisterProduct(ThingDef plant, ThingDef product, bool manual = false)
         {
             if (!Ready || owner != Current.Game || plant == null || !knownPlants.Contains(plant) || !AddPair(plant, product, manual ? ProductLinkSource.Manual : ProductLinkSource.Automatic)) return;
@@ -90,7 +87,7 @@ namespace StopFarmingItsEnough
             Revision++;
         }
 
-        /// <summary>创建唯一的作物＋产物映射，新副产物默认忽略；不符合原版统计口径的产物仅显示。</summary>
+        /// <summary>Products outside the vanilla resource count remain visible but cannot drive thresholds.</summary>
         private static bool AddPair(ThingDef plant, ThingDef product, ProductLinkSource source = ProductLinkSource.Automatic)
         {
             if (product == null) return false;
@@ -98,7 +95,7 @@ namespace StopFarmingItsEnough
             CropEntry existing;
             if (pairs.TryGetValue(key, out existing))
             {
-                // 自动证据优先；点击“＋”不能把自动或旧版未知关联变成可删除项。
+                // Automatic evidence can upgrade provenance. A manual request cannot make a discovered link deletable.
                 if (source == ProductLinkSource.Automatic && existing.Rule.Source != source)
                 {
                     existing.Rule.Source = source;
@@ -122,7 +119,7 @@ namespace StopFarmingItsEnough
             return true;
         }
 
-        /// <summary>检查实际目录身份和来源，防止旧界面引用或构造的条目删除自动关联。</summary>
+        /// <summary>Reject stale window entries and protect links without a verified manual origin.</summary>
         public static bool CanRemoveManual(CropEntry entry)
         {
             if (owner != Current.Game || entry?.Rule == null || entry.Product == null || entry.Rule.Source != ProductLinkSource.Manual) return false;
@@ -131,7 +128,7 @@ namespace StopFarmingItsEnough
                 && ReferenceEquals(current, entry);
         }
 
-        /// <summary>移除手工关联及其设置；删除最后一个产物时恢复作物占位行，允许再次添加。</summary>
+        /// <summary>Keep a placeholder after deleting the last product so the crop can still be relinked.</summary>
         public static bool RemoveManualProduct(CropEntry entry)
         {
             if (!CanRemoveManual(entry) || !Settings.RemoveManual(entry.Rule)) return false;
@@ -146,7 +143,6 @@ namespace StopFarmingItsEnough
             Revision++;
             return true;
         }
-        /// <summary>按作物本地化名称分组，组内主产物优先，其余按产物名称稳定排序。</summary>
         private static int CompareEntries(CropEntry a, CropEntry b)
         {
             int result = string.Compare(a.Plant.label, b.Plant.label, System.StringComparison.CurrentCulture);

@@ -5,7 +5,7 @@ using Verse;
 
 namespace StopFarmingItsEnough
 {
-    /// <summary>模组设置内的新游戏模板编辑器；独立建立定义列表，不切换或修改运行中存档的目录。</summary>
+    /// <summary>The global template owns its rows independently of the active save.</summary>
     internal sealed class NewGameDefaultsEditor
     {
         private CropRuleSettings owner;
@@ -14,7 +14,6 @@ namespace StopFarmingItsEnough
         private string search = "", previousSearch;
         private Vector2 scroll;
 
-        /// <summary>只在首次显示或模板容器更换时建立列表；读取定义，不读取地图或库存。</summary>
         private void Build(CropRuleSettings settings)
         {
             owner = settings;
@@ -33,7 +32,7 @@ namespace StopFarmingItsEnough
                 if (ufpc.TryGetValue(plant, out additional))
                     foreach (ThingDef product in additional) Add(plant, product, pairs);
             }
-            // 已记录的副产物以及当前游戏发现的副产物只提供定义；绝不引用其 CropRule。
+            // Import definitions from the active game without sharing its mutable rules.
             foreach (CropRule rule in owner.Rules.ToArray())
                 Add(DefDatabase<ThingDef>.GetNamedSilentFail(rule.PlantDefName),
                     DefDatabase<ThingDef>.GetNamedSilentFail(rule.ProductDefName ?? ""), pairs);
@@ -43,7 +42,6 @@ namespace StopFarmingItsEnough
             previousSearch = null;
         }
 
-        /// <summary>创建模板自己的规则行；相同产物来自不同植物时保持独立配置。</summary>
         private void Add(ThingDef plant, ThingDef product, HashSet<string> pairs)
         {
             if (plant?.plant == null || product == null || !pairs.Add(FarmingSettings.Key(plant.defName, product.defName))) return;
@@ -51,7 +49,6 @@ namespace StopFarmingItsEnough
             entries.Add(new CropEntry { Plant = plant, Product = product, Rule = rule, Supported = product.CountAsResource });
         }
 
-        /// <summary>在默认阈值顶部显示固定说明，并绘制可搜索的虚拟列表；修改仅进入全局模板。</summary>
         internal void Draw(Rect rect)
         {
             if (owner != FarmingMod.Settings.NewGameDefaults) Build(FarmingMod.Settings.NewGameDefaults);

@@ -8,11 +8,11 @@ using Verse.AI;
 
 namespace StopFarmingItsEnough
 {
-    /// <summary>单个种植区的手动限制，默认全部关闭，独立于库存总开关。</summary>
+    /// <summary>Each facility or zone owns its manual policy, independent of the inventory switches.</summary>
     public sealed class ZonePolicy : IExposable
     {
         public bool NoSow, NoHarvest, MatureOnly;
-        /// <summary>随地图保存三个布尔值，旧档缺失字段时默认关闭。</summary>
+        /// <summary>Old saves omit these values and default to all switches off.</summary>
         public void ExposeData()
         {
             Scribe_Values.Look(ref NoSow, "noSow");
@@ -20,16 +20,15 @@ namespace StopFarmingItsEnough
             Scribe_Values.Look(ref MatureOnly, "matureOnly");
         }
     }
-    /// <summary>常数时间按区域引用查找，只有玩家操作过的区域分配状态；不使用 tick 轮询。</summary>
+    /// <summary>Only zones use the map's reference dictionary. Buildings carry their policy in their own component.</summary>
     public sealed class MapComponent_ZonePolicies : MapComponent
     {
         private static readonly ConditionalWeakTable<Map, MapComponent_ZonePolicies> cache = new ConditionalWeakTable<Map, MapComponent_ZonePolicies>();
         private Dictionary<Zone_Growing, ZonePolicy> policies = new Dictionary<Zone_Growing, ZonePolicy>();
         private List<Zone_Growing> keys;
         private List<ZonePolicy> values;
-        /// <summary>建立弱引用索引，不阻止已卸载地图被回收。</summary>
         public MapComponent_ZonePolicies(Map map) : base(map) { cache.Remove(map); cache.Add(map, this); }
-        /// <summary>查询区域状态；只有按钮创建状态时传 create=true。</summary>
+        /// <summary>Ordinary work checks leave absent policies unallocated. The gizmo path can create one.</summary>
         public static ZonePolicy For(Zone_Growing zone, bool create = false)
         {
             MapComponent_ZonePolicies component;
@@ -39,14 +38,14 @@ namespace StopFarmingItsEnough
                 component.policies.Add(zone, policy = new ZonePolicy());
             return policy;
         }
-        /// <summary>统一查询种植区或玩家种植建筑；建筑状态保存在自身组件中，搬迁后仍保留。</summary>
+        /// <summary>A building's settings travel with it across maps.</summary>
         public static ZonePolicy For(IPlantToGrowSettable grower, bool create = false)
         {
             if (grower is Zone_Growing zone) return For(zone, create);
             var thing = grower as ThingWithComps;
             return FarmingGate.Managed(grower) ? thing?.GetComp<CompGrowerPolicies>()?.Policy : null;
         }
-        /// <summary>优先查询设施，再回退区域；低层非 edifice 种植建筑仅检查目标一格，不遍历地图。</summary>
+        /// <summary>Some mod buildings are absent from the edifice grid. Inspect only the target cell before falling back to its zone.</summary>
         public static ZonePolicy At(Map map, IntVec3 cell)
         {
             if (map == null || !cell.InBounds(map)) return null;
@@ -56,19 +55,18 @@ namespace StopFarmingItsEnough
                 if (thing is Building && thing is IPlantToGrowSettable building) return For(building);
             return For(grower);
         }
-        /// <summary>按区域引用序列化，读档不会依赖区域名称或当前选择植物。</summary>
+        /// <summary>Key saved policies by zone reference so renaming or replanting keeps the policy.</summary>
         public override void ExposeData()
         {
             Scribe_Collections.Look(ref policies, "sfieZonePolicies", LookMode.Reference, LookMode.Deep, ref keys, ref values);
             if (Scribe.mode == LoadSaveMode.PostLoadInit && policies == null) policies = new Dictionary<Zone_Growing, ZonePolicy>();
         }
-        /// <summary>删除区域时移除状态，避免失效引用累积。</summary>
         public static void Forget(Zone_Growing zone)
         {
             MapComponent_ZonePolicies component;
             if (zone?.Map != null && cache.TryGetValue(zone.Map, out component)) component.policies.Remove(zone);
         }
-        /// <summary>仅在提供自定义状态贴图时绘制；每区域只取首格作为锚点，无中心计算或地块扫描。</summary>
+        /// <summary>Use the first zone cell as an anchor so optional marker drawing does not need a centroid scan.</summary>
         public override void MapComponentOnGUI()
         {
             if (map != Find.CurrentMap || !RimWorld.Planet.WorldRendererUtility.DrawingMap || !ZonePolicyIcons.HasOverlays) return;
@@ -80,7 +78,6 @@ namespace StopFarmingItsEnough
                 if (!Find.CameraDriver.CurrentViewRect.Contains(cell) || cell.Fogged(map)) continue;
                 DrawPolicy(cell, pair.Value);
             }
-            // 只有提供自定义地图贴图时才访问现有玩家建筑列表，不遍历建筑占地或全地图。
             foreach (Building building in map.listerBuildings.allBuildingsColonist)
             {
                 if (!building.Spawned || !(building is IPlantToGrowSettable grower)) continue;
@@ -89,7 +86,6 @@ namespace StopFarmingItsEnough
                 if (policy != null && Find.CameraDriver.CurrentViewRect.Contains(cell) && !cell.Fogged(map)) DrawPolicy(cell, policy);
             }
         }
-        /// <summary>共用种植区与设施的标记布局；三个手动标记与库存标记分行显示。</summary>
         private static void DrawPolicy(IntVec3 cell, ZonePolicy policy)
         {
             Vector2 position = GenMapUI.LabelDrawPosFor(cell);
@@ -100,7 +96,7 @@ namespace StopFarmingItsEnough
                     GUI.DrawTexture(new Rect(position.x + slot++ * 32f, position.y, 28f, 28f), ZonePolicyIcons.Overlays[i]);
         }
     }
-    /// <summary>贴图只在启动读取一次；未提供自定义按钮图标时使用原版绿勾／红叉。</summary>
+    /// <summary>Missing custom button textures fall back to the vanilla check and cross. Missing overlays are hidden.</summary>
     [StaticConstructorOnStartup]
     internal static class ZonePolicyIcons
     {
@@ -116,9 +112,7 @@ namespace StopFarmingItsEnough
                 HasOverlays |= Overlays[i] != null;
             }
         }
-        /// <summary>返回按钮的当前启用状态。</summary>
         internal static bool Active(ZonePolicy p, int index) => index == 0 ? p.NoSow : index == 1 ? p.NoHarvest : p.MatureOnly;
-        /// <summary>对选中的种植区或玩家种植设施生成三个标准切换按钮。</summary>
         internal static IEnumerable<Gizmo> Commands(IPlantToGrowSettable zone)
         {
             var p = MapComponent_ZonePolicies.For(zone, true);
@@ -136,19 +130,18 @@ namespace StopFarmingItsEnough
             }
         }
     }
-    /// <summary>目标级割除保护；原版可播种植物视为作物，不可播种的野生植物视为杂草。</summary>
+    /// <summary>Sowability is the weed proxy. Exotic grasses that can be sown are treated as crops.</summary>
     public static class ZonePolicyGate
     {
-        /// <summary>枯萎病和杂草直接放行；只保护生长进度未到 100% 的可播种作物。</summary>
+        /// <summary>Allow blight cleanup regardless of growth. Full maturity is represented by a growth fraction of 1.</summary>
         public static bool BlockCut(Plant plant)
         {
             if (plant == null || !plant.Spawned) return false;
             var policy = MapComponent_ZonePolicies.At(plant.Map, plant.Position);
             return policy != null && policy.MatureOnly && !plant.Blighted && plant.def.plant.Sowable && plant.Growth < 1f;
         }
-        /// <summary>区分真正割除任务，避免误拦截收获、树木移植等其他工作。</summary>
+        /// <summary>Recognize the standard CutPlant job by its definition name.</summary>
         public static bool IsCut(Job job) => job != null && job.def != null && job.def.defName == "CutPlant";
-        /// <summary>所有原版植物作业队列在切换目标后也检查当前限制。</summary>
         public static JobCondition End(JobDriver driver)
         {
             Plant plant = driver.job?.targetA.Thing as Plant;
@@ -158,7 +151,7 @@ namespace StopFarmingItsEnough
     [HarmonyPatch(typeof(Zone), "Deregister")]
     internal static class ZonePolicyDeletePatch
     {
-        /// <summary>在区域注销清空地图引用之前删除设置。</summary>
+        // Remove the saved reference while the zone still has a map.
         private static void Prefix(Zone __instance) { if (__instance is Zone_Growing zone) MapComponent_ZonePolicies.Forget(zone); }
     }
 }

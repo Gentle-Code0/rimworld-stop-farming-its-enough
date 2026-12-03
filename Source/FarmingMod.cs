@@ -6,21 +6,19 @@ using Verse;
 
 namespace StopFarmingItsEnough
 {
-    /// <summary>模组入口与设置界面；采用原版 GUI，不需要额外设置框架。</summary>
     public sealed class FarmingMod : Mod
     {
         public const string ModTitle = "Stop farming, it's enough!";
         public const string HarmonyId = "GentleCode.StopFarmingItsEnough";
         public static FarmingSettings Settings;
         private readonly NewGameDefaultsEditor defaultsEditor = new NewGameDefaultsEditor();
-        /// <summary>读取全局设置并延迟安装补丁；逐作物目录在游戏初始化时建立。</summary>
+        /// <summary>Defer patch installation until mod definitions and optional assemblies are available.</summary>
         public FarmingMod(ModContentPack content) : base(content)
         {
             Settings = GetSettings<FarmingSettings>();
             LongEventHandler.ExecuteWhenFinished(Initialize);
         }
 
-        /// <summary>安装原版与可选兼容补丁；只运行一次，不修改其他模组的文件或存档字段。</summary>
         private static void Initialize()
         {
             CompGrowerPolicies.InstallDefinitions();
@@ -30,13 +28,11 @@ namespace StopFarmingItsEnough
             Log.Message("[Stop farming, it's enough!] Initialized; crop/product rules will be bound to each game save.");
         }
 
-        /// <summary>返回 Mod 设置列表中显示的名称。</summary>
         public override string SettingsCategory()
         {
             return ModTitle;
         }
 
-        /// <summary>仅绘制全局开关和独立窗口说明。</summary>
         public override void DoSettingsWindowContents(Rect inRect)
         {
             GameFont oldFont = Text.Font;
@@ -58,7 +54,6 @@ namespace StopFarmingItsEnough
             Text.Font = oldFont;
         }
 
-        /// <summary>绘制一个设置开关；改变时更新配置版本，不在 GUI 帧内检查库存。</summary>
         private static void DrawToggle(Rect area, ref float y, string key, ref bool value)
         {
             bool before = value;

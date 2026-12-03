@@ -26,8 +26,7 @@ namespace StopFarmingItsEnough
         [HarmonyAfter("owlchemist.smartfarming", "MapleApple.HighDensityHydroponics.Fixed.ZouHb.zades")]
         private static bool Prefix(Pawn pawn, IntVec3 c, ref Job __result)
         {
-            if (MapComponent_ZonePolicies.At(pawn.Map, c)?.NoSow == true) return true;
-            if (!FarmingGate.BlockSowing(pawn.Map, c)) return true;
+            if (!FarmingGate.BlockSowing(pawn.Map, c, allowCuttingJobs: true)) return true;
             __result = null;
             return false;
         }

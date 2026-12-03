@@ -30,12 +30,14 @@ namespace StopFarmingItsEnough
         }
 
         /// <summary>Evaluate the facility's selected crop without changing its native sowing settings.</summary>
-        public static bool BlockSowing(Map map, IntVec3 cell)
+        public static bool BlockSowing(Map map, IntVec3 cell) => BlockSowing(map, cell, allowCuttingJobs: false);
+
+        internal static bool BlockSowing(Map map, IntVec3 cell, bool allowCuttingJobs)
         {
-            if (map == null || !cell.InBounds(map)) return false;
-            if (MapComponent_ZonePolicies.At(map, cell)?.NoSow == true) return true;
+            IPlantToGrowSettable grower = MapComponent_ZonePolicies.GrowerAt(map, cell);
+            // The sow work giver can also return a cutting job. Its postfix checks the actual job type.
+            if (MapComponent_ZonePolicies.For(grower)?.NoSow == true) return !allowCuttingJobs;
             if (!Enabled(true)) return false;
-            IPlantToGrowSettable grower = cell.GetPlantToGrowSettable(map);
             return Managed(grower) && Paused(map, grower.GetPlantDefToGrow(), true);
         }
 
@@ -43,9 +45,10 @@ namespace StopFarmingItsEnough
         public static bool BlockHarvest(Plant plant)
         {
             if (plant == null || !plant.Spawned) return false;
-            if (MapComponent_ZonePolicies.At(plant.Map, plant.Position)?.NoHarvest == true) return true;
-            if (!Enabled(false)) return false;
-            return Paused(plant.Map, plant.def, false) && Managed(plant.Position.GetPlantToGrowSettable(plant.Map));
+            Map map = plant.Map;
+            IPlantToGrowSettable grower = MapComponent_ZonePolicies.GrowerAt(map, plant.Position);
+            if (MapComponent_ZonePolicies.For(grower)?.NoHarvest == true) return true;
+            return Managed(grower) && Paused(map, plant.def, false);
         }
 
         /// <summary>Harvest jobs are distinct from cutting jobs used for blight cleanup.</summary>
@@ -57,13 +60,12 @@ namespace StopFarmingItsEnough
         /// <summary>Canceling an active sow uses vanilla cleanup for the unfinished seedling.</summary>
         public static JobCondition SowEndCondition(JobDriver driver)
         {
-            if (driver.pawn.Map == null || driver.job == null) return JobCondition.Ongoing;
-            IntVec3 cell = driver.job.targetA.Cell;
-            if (!cell.InBounds(driver.pawn.Map)) return JobCondition.Ongoing;
-            if (MapComponent_ZonePolicies.At(driver.pawn.Map, cell)?.NoSow == true) return JobCondition.Incompletable;
-            IPlantToGrowSettable grower = cell.GetPlantToGrowSettable(driver.pawn.Map);
+            if (driver.job == null) return JobCondition.Ongoing;
+            Map map = driver.pawn.Map;
+            IPlantToGrowSettable grower = MapComponent_ZonePolicies.GrowerAt(map, driver.job.targetA.Cell);
+            if (MapComponent_ZonePolicies.For(grower)?.NoSow == true) return JobCondition.Incompletable;
             // Use the job crop because the facility may have been replanted while the pawn was walking.
-            return Managed(grower) && Paused(driver.pawn.Map, driver.job.plantDefToSow, true)
+            return Managed(grower) && Paused(map, driver.job.plantDefToSow, true)
                 ? JobCondition.Incompletable : JobCondition.Ongoing;
         }
 

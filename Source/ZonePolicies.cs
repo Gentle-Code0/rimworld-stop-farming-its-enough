@@ -45,15 +45,17 @@ namespace StopFarmingItsEnough
             var thing = grower as ThingWithComps;
             return FarmingGate.Managed(grower) ? thing?.GetComp<CompGrowerPolicies>()?.Policy : null;
         }
+        public static ZonePolicy At(Map map, IntVec3 cell) => For(GrowerAt(map, cell));
+
         /// <summary>Some mod buildings are absent from the edifice grid. Inspect only the target cell before falling back to its zone.</summary>
-        public static ZonePolicy At(Map map, IntVec3 cell)
+        internal static IPlantToGrowSettable GrowerAt(Map map, IntVec3 cell)
         {
             if (map == null || !cell.InBounds(map)) return null;
             var grower = cell.GetPlantToGrowSettable(map);
-            if (grower is Building) return For(grower);
+            if (grower is Building) return grower;
             foreach (Thing thing in cell.GetThingList(map))
-                if (thing is Building && thing is IPlantToGrowSettable building) return For(building);
-            return For(grower);
+                if (thing is Building && thing is IPlantToGrowSettable building) return building;
+            return grower;
         }
         /// <summary>Key saved policies by zone reference so renaming or replanting keeps the policy.</summary>
         public override void ExposeData()
